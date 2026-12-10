@@ -122,7 +122,7 @@ class Store(ctx: Context) {
 
     fun addLabeled(bits: String, label: String) {
         val a = JSONArray()
-        labeled().forEach { a.put(JSONObject().put("bits", it.first).put("label", it.second)) }
+        labeled().filter { it.first != bits }.forEach { a.put(JSONObject().put("bits", it.first).put("label", it.second)) }
         a.put(JSONObject().put("bits", bits).put("label", label))
         val rest = unknown().filter { Icons.dist(it, bits) > Icons.MAX_DIFF }
         sp.edit().putString("labeled", a.toString()).putString("unknown", JSONArray(rest).toString()).apply()
@@ -147,8 +147,84 @@ object Notify {
             .setContentTitle(title)
             .setContentText(text)
             .setAutoCancel(true)
-            .setTimeoutAfter(15_000)
             .build()
         nm.notify(id, n)
+    }
+
+    fun clear(ctx: Context) {
+        ctx.getSystemService(NotificationManager::class.java).cancel(id)
+    }
+}
+
+/** Cài đặt tần suất báo khoảng cách. */
+class Prefs(ctx: Context) {
+    private val sp = ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+
+    /** true: gửi mọi cập nhật như Google Maps. false: chỉ gửi theo mốc/chu kỳ. */
+    var followMaps: Boolean
+        get() = sp.getBoolean("follow", false)
+        set(v) { sp.edit().putBoolean("follow", v).apply() }
+
+    /** Cứ mỗi interval mét báo một lần (0 = tắt). */
+    var interval: Int
+        get() = sp.getInt("interval", 0)
+        set(v) { sp.edit().putInt("interval", v).apply() }
+
+    /** Danh sách mốc riêng, ví dụ "500,200,100,50,20,10,5". */
+    var marksText: String
+        get() = sp.getString("marks", "500,200,100,50,20,10,5") ?: ""
+        set(v) { sp.edit().putString("marks", v).apply() }
+
+    private fun marks(): List<Int> =
+        marksText.split(',', ' ', ';').mapNotNull { it.trim().toIntOrNull() }.filter { it > 0 }
+
+    /** Mốc ứng với khoảng cách m. Giá trị nhỏ dần khi tiến gần điểm rẽ; mỗi lần nhỏ đi là một lần báo. */
+    fun bucket(m: Int): Int {
+        var b = marks().filter { it >= m }.minOrNull() ?: Int.MAX_VALUE
+        if (interval > 0) b = minOf(b, (m + interval - 1) / interval * interval)
+        return b
+    }
+}
+
+/** Sao lưu / khôi phục icon đã học và cài đặt, dưới dạng file JSON. */
+object Backup {
+    fun export(ctx: Context): String {
+        val store = Store(ctx)
+        val p = Prefs(ctx)
+        val labeled = JSONArray()
+        store.labeled().forEach { labeled.put(JSONObject().put("bits", it.first).put("label", it.second)) }
+        return JSONObject()
+            .put("version", 1)
+            .put("labeled", labeled)
+            .put("unknown", JSONArray(store.unknown()))
+            .put("followMaps", p.followMaps)
+            .put("interval", p.interval)
+            .put("marks", p.marksText)
+            .toString(2)
+    }
+
+    /** Trả về số icon đã đặt tên được nhập vào. */
+    fun import(ctx: Context, json: String): Int {
+        val o = JSONObject(json)
+        val store = Store(ctx)
+        val a = o.optJSONArray("labeled") ?: JSONArray()
+        var n = 0
+        for (i in 0 until a.length()) {
+            val e = a.getJSONObject(i)
+            val bits = e.getString("bits")
+            if (bits.length != Icons.N * Icons.N) continue
+            store.addLabeled(bits, e.getString("label"))
+            n++
+        }
+        val u = o.optJSONArray("unknown") ?: JSONArray()
+        for (i in 0 until u.length()) {
+            val bits = u.getString(i)
+            if (bits.length == Icons.N * Icons.N) store.addUnknown(bits)
+        }
+        val p = Prefs(ctx)
+        if (o.has("followMaps")) p.followMaps = o.getBoolean("followMaps")
+        if (o.has("interval")) p.interval = o.getInt("interval")
+        if (o.has("marks")) p.marksText = o.getString("marks")
+        return n
     }
 }
