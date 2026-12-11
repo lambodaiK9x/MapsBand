@@ -12,6 +12,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".IconsActivity" android:exported="false" android:label="Icon đã học" />
+        <activity android:name=".StepsActivity" android:exported="false" android:label="Loại chỉ dẫn" />
         <service
             android:name=".MapsListener"
             android:exported="true"

@@ -80,7 +80,7 @@ class MainActivity : Activity() {
         }
         btn("4. Gửi thông báo thử sang band") { Notify.post(this, "← 30 m nữa rẽ trái", "vào Âu Cơ") }
         btn("5. Thử hiển thị mũi tên trên band") {
-            Notify.post(this, "← → ↑ ↖ ↗ ↓ ✔", "Nếu band hiện ô vuông là font band thiếu ký tự đó")
+            Notify.post(this, "← → ↑ ↖ ↗ ↓ ✔ ①②③④⑤⑥⑦⑧⑨⑩⑪⑫", "Nếu band hiện ô vuông là font band thiếu ký tự đó")
         }
         text("Sau đó vào Honor Health > Quản lý thông báo và bật cho Maps2Band.")
 
@@ -132,25 +132,9 @@ class MainActivity : Activity() {
             }, REQ_IMPORT)
         }
 
-        val unknown = store.unknown()
-        text("Icon chưa biết: ${unknown.size} (đã học: ${store.labeled().size})")
-        for (bits in unknown) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(ImageView(this).apply {
-                setImageBitmap(Icons.render(bits))
-                layoutParams = LinearLayout.LayoutParams(192, 192)
-            })
-            val sp = Spinner(this).apply {
-                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, Icons.PRESETS)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            row.addView(sp)
-            row.addView(Button(this).apply {
-                text = "Lưu"
-                setOnClickListener { store.addLabeled(bits, sp.selectedItem as String); build() }
-            })
-            root.addView(row)
-        }
+        text("Đã học ${store.labeled().size} icon, còn ${store.unknown().size} icon chưa đặt tên")
+        btn("Xem / sửa / xóa icon đã học") { startActivity(Intent(this, IconsActivity::class.java)) }
+        btn("Quản lý loại chỉ dẫn (ký hiệu, câu chữ)") { startActivity(Intent(this, StepsActivity::class.java)) }
         btn("Xóa toàn bộ icon đã học") { store.clearLearned(); build() }
     }
 }

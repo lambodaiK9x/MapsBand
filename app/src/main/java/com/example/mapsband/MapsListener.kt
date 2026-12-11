@@ -54,7 +54,7 @@ class MapsListener : NotificationListenerService() {
         lastDist = distText
         if (!send) return
 
-        val step = label?.let { Icons.STEPS[it] }
+        val step = label?.let { Steps.get(this, it) ?: Step("•", it.lowercase(), "") }
         val title2 = step?.title(distText) ?: if (distText.isEmpty()) "Tiếp theo" else "$distText nữa"
         val body = step?.body(street) ?: street
         Notify.post(this, title2, body)

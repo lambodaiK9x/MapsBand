@@ -39,30 +39,6 @@ object Icons {
     const val N = 24
     const val MAX_DIFF = 60 // tối đa 60/576 bit khác nhau vẫn coi là cùng icon
 
-    /** Nhãn -> mũi tên + cách đọc. Muốn đổi mũi tên hoặc câu chữ thì sửa ở đây. */
-    val STEPS = linkedMapOf(
-        "Rẽ trái" to Step("←", "rẽ trái"),
-        "Rẽ phải" to Step("→", "rẽ phải"),
-        "Chếch sang trái" to Step("↖", "đi chếch sang trái"),
-        "Chếch sang phải" to Step("↗", "đi chếch sang phải"),
-        "Ngoặt gắt trái" to Step("←", "ngoặt gắt trái"),
-        "Ngoặt gắt phải" to Step("→", "ngoặt gắt phải"),
-        "Đi thẳng" to Step("↑", "đi thẳng", "trên", false),
-        "Quay đầu" to Step("↓", "quay đầu", ""),
-        "Nhập làn trái" to Step("↖", "nhập làn trái"),
-        "Nhập làn phải" to Step("↗", "nhập làn phải"),
-        "Giữ bên trái" to Step("↖", "giữ bên trái"),
-        "Giữ bên phải" to Step("↗", "giữ bên phải"),
-        "Vào vòng xuyến" to Step("↑", "vào vòng xuyến", ""),
-        "Ra vòng xuyến lối 1" to Step("→", "ra vòng xuyến lối 1"),
-        "Ra vòng xuyến lối 2" to Step("↑", "ra vòng xuyến lối 2"),
-        "Ra vòng xuyến lối 3" to Step("←", "ra vòng xuyến lối 3"),
-        "Ra vòng xuyến lối 4" to Step("↓", "ra vòng xuyến lối 4"),
-        "Đã đến nơi" to Step("✔", "đã đến nơi", "", false),
-        "Bắt đầu đi" to Step("↑", "bắt đầu đi", "trên", false),
-        "Lên phà" to Step("↑", "lên phà", "", false)
-    )
-    val PRESETS = STEPS.keys.toList()
 
     fun bitsOf(d: Drawable): String? {
         val b = Bitmap.createBitmap(N, N, Bitmap.Config.ARGB_8888)
@@ -126,6 +102,25 @@ class Store(ctx: Context) {
         a.put(JSONObject().put("bits", bits).put("label", label))
         val rest = unknown().filter { Icons.dist(it, bits) > Icons.MAX_DIFF }
         sp.edit().putString("labeled", a.toString()).putString("unknown", JSONArray(rest).toString()).apply()
+    }
+
+    private fun write(list: List<Pair<String, String>>) {
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("bits", it.first).put("label", it.second)) }
+        sp.edit().putString("labeled", a.toString()).apply()
+    }
+
+    fun removeLabeled(bits: String) = write(labeled().filter { it.first != bits })
+
+    fun relabel(bits: String, label: String) =
+        write(labeled().map { if (it.first == bits) bits to label else it })
+
+    /** Khi đổi tên một loại chỉ dẫn, đổi luôn nhãn của các icon đã học gắn với nó. */
+    fun renameLabel(old: String, new: String) =
+        write(labeled().map { if (it.second == old) it.first to new else it })
+
+    fun removeUnknown(bits: String) {
+        sp.edit().putString("unknown", JSONArray(unknown().filter { it != bits }).toString()).apply()
     }
 
     fun clearLearned() = sp.edit().clear().apply()
@@ -200,6 +195,7 @@ object Backup {
             .put("followMaps", p.followMaps)
             .put("interval", p.interval)
             .put("marks", p.marksText)
+            .put("steps", Steps.toJson(Steps.all(ctx)))
             .toString(2)
     }
 
@@ -207,6 +203,7 @@ object Backup {
     fun import(ctx: Context, json: String): Int {
         val o = JSONObject(json)
         val store = Store(ctx)
+        o.optJSONArray("steps")?.let { Steps.save(ctx, Steps.fromJson(it)) }
         val a = o.optJSONArray("labeled") ?: JSONArray()
         var n = 0
         for (i in 0 until a.length()) {
@@ -226,5 +223,73 @@ object Backup {
         if (o.has("interval")) p.interval = o.getInt("interval")
         if (o.has("marks")) p.marksText = o.getString("marks")
         return n
+    }
+}
+
+/** Danh sách loại chỉ dẫn (nhãn -> ký hiệu + câu chữ), người dùng sửa được và lưu trong máy. */
+object Steps {
+    private const val CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫"
+
+    /** Vòng xuyến theo hướng kim đồng hồ: 12h là thẳng phía trước, 3h bên phải, 6h quay đầu, 9h bên trái. */
+    fun defaults(): LinkedHashMap<String, Step> {
+        val m = LinkedHashMap<String, Step>()
+        m["Rẽ trái"] = Step("←", "rẽ trái")
+        m["Rẽ phải"] = Step("→", "rẽ phải")
+        m["Chếch sang trái"] = Step("↖", "đi chếch sang trái")
+        m["Chếch sang phải"] = Step("↗", "đi chếch sang phải")
+        m["Ngoặt gắt trái"] = Step("←", "ngoặt gắt trái")
+        m["Ngoặt gắt phải"] = Step("→", "ngoặt gắt phải")
+        m["Đi thẳng"] = Step("↑", "đi thẳng", "trên", false)
+        m["Quay đầu"] = Step("↓", "quay đầu", "")
+        m["Nhập làn trái"] = Step("↖", "nhập làn trái")
+        m["Nhập làn phải"] = Step("↗", "nhập làn phải")
+        m["Giữ bên trái"] = Step("↖", "giữ bên trái")
+        m["Giữ bên phải"] = Step("↗", "giữ bên phải")
+        m["Vào vòng xuyến"] = Step("↑", "vào vòng xuyến", "")
+        for (h in 1..12) m["Ra vòng xuyến ${h}h"] = Step(CIRCLED[h - 1].toString(), "ra vòng xuyến hướng ${h}h")
+        m["Đã đến nơi"] = Step("✔", "đã đến nơi", "", false)
+        m["Bắt đầu đi"] = Step("↑", "bắt đầu đi", "trên", false)
+        m["Lên phà"] = Step("↑", "lên phà", "", false)
+        return m
+    }
+
+    private fun sp(ctx: Context) = ctx.getSharedPreferences("steps", Context.MODE_PRIVATE)
+
+    fun all(ctx: Context): LinkedHashMap<String, Step> {
+        val raw = sp(ctx).getString("list", null) ?: return defaults()
+        return try { fromJson(JSONArray(raw)) } catch (e: Exception) { defaults() }
+    }
+
+    fun get(ctx: Context, label: String): Step? = all(ctx)[label]
+
+    fun save(ctx: Context, m: Map<String, Step>) {
+        sp(ctx).edit().putString("list", toJson(m).toString()).apply()
+    }
+
+    fun reset(ctx: Context) {
+        sp(ctx).edit().remove("list").apply()
+    }
+
+    fun toJson(m: Map<String, Step>): JSONArray {
+        val a = JSONArray()
+        for ((k, v) in m) {
+            a.put(
+                JSONObject().put("label", k).put("arrow", v.arrow).put("verb", v.verb)
+                    .put("prep", v.prep).put("distFirst", v.distFirst)
+            )
+        }
+        return a
+    }
+
+    fun fromJson(a: JSONArray): LinkedHashMap<String, Step> {
+        val m = LinkedHashMap<String, Step>()
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            m[o.getString("label")] = Step(
+                o.getString("arrow"), o.getString("verb"),
+                o.optString("prep", "vào"), o.optBoolean("distFirst", true)
+            )
+        }
+        return m
     }
 }
