@@ -19,7 +19,7 @@ data class Step(
     val prep: String = "vào",
     val distFirst: Boolean = true
 ) {
-    /** Ví dụ: "← 30 m nữa rẽ trái" hoặc "↑ Đi thẳng 500 m" */
+    /** Ví dụ: "← 30 m nữa rẽ trái (↶⟲)" hoặc "↑ Đi thẳng 500 m" */
     fun title(dist: String): String {
         val body = when {
             dist.isEmpty() -> verb
