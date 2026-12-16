@@ -51,7 +51,7 @@ class IconsActivity : Activity() {
         val card = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 12, 0, 12) }
         card.addView(ImageView(this).apply {
             setImageBitmap(Icons.render(bits))
-            layoutParams = LinearLayout.LayoutParams(160, 160)
+            layoutParams = LinearLayout.LayoutParams(220, 220)
         })
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

@@ -40,35 +40,80 @@ object Icons {
     const val MAX_DIFF = 60 // tối đa 60/576 bit khác nhau vẫn coi là cùng icon
 
 
+    /**
+     * Mỗi điểm ảnh là một ký tự '0'..'9' = độ đậm của nét (0: trống, 9: nét đậm nhất).
+     * Nét mờ (vòng xuyến, đoạn đường không đi) và nét đậm (hướng cần đi) nhờ vậy được phân biệt.
+     * Mẫu cũ chỉ gồm '0'/'1' (đen trắng) vẫn dùng được và tự nâng cấp khi gặp lại icon đó.
+     */
     fun bitsOf(d: Drawable): String? {
         val b = Bitmap.createBitmap(N, N, Bitmap.Config.ARGB_8888)
         d.setBounds(0, 0, N, N)
         d.draw(Canvas(b))
-        val bg = b.getPixel(0, 0)
+        val px = IntArray(N * N) { b.getPixel(it % N, it / N) }
+        val bg = px[0]
+        val transparentBg = Color.alpha(bg) < 40
+        // Nét sáng (trắng) hay nét tối: dùng để quy độ đậm về cùng một thang
+        var sum = 0.0
+        var cnt = 0
+        for (p in px) if (Color.alpha(p) >= 200) { sum += lum(p); cnt++ }
+        val light = cnt == 0 || sum / cnt >= 128
+        val s = IntArray(px.size) { i ->
+            val p = px[i]
+            if (transparentBg) {
+                val f = if (light) lum(p) / 255.0 else 1.0 - lum(p) / 255.0
+                (Color.alpha(p) * f).toInt()
+            } else if (Color.alpha(p) < 40) {
+                0
+            } else {
+                val dd = abs(Color.red(p) - Color.red(bg)) + abs(Color.green(p) - Color.green(bg)) +
+                    abs(Color.blue(p) - Color.blue(bg))
+                minOf(255, dd / 3)
+            }
+        }
+        val smax = s.max()
+        if (smax < 60) return null
         val sb = StringBuilder(N * N)
-        for (y in 0 until N) for (x in 0 until N) sb.append(if (ink(b.getPixel(x, y), bg)) '1' else '0')
-        val s = sb.toString()
-        return if (s.count { it == '1' } < 15) null else s // icon trống
+        for (v in s) {
+            val lvl = if (v < 25 || v < smax * 0.1) 0 else minOf(9, (v * 9.0 / smax + 0.5).toInt())
+            sb.append('0' + lvl)
+        }
+        val out = sb.toString()
+        return if (out.count { it >= '4' } < 15) null else out // icon trống
     }
 
-    private fun ink(p: Int, bg: Int): Boolean {
-        if (Color.alpha(p) < 40) return false
-        if (Color.alpha(bg) < 40) return true
-        val d = abs(Color.red(p) - Color.red(bg)) + abs(Color.green(p) - Color.green(bg)) +
-            abs(Color.blue(p) - Color.blue(bg))
-        return d > 120
-    }
+    private fun lum(p: Int) = 0.299 * Color.red(p) + 0.587 * Color.green(p) + 0.114 * Color.blue(p)
 
+    fun isLegacy(s: String) = s.all { it == '0' || it == '1' }
+
+    /** Độ khác nhau giữa hai mẫu, quy ra "số điểm ảnh khác" (0..576). */
     fun dist(a: String, b: String): Int {
+        val la = isLegacy(a)
+        val lb = isLegacy(b)
         var d = 0
-        for (i in a.indices) if (a[i] != b[i]) d++
-        return d
+        if (la || lb) { // có mẫu cũ đen trắng: so sánh có nét / không có nét
+            for (i in a.indices) {
+                val ia = if (la) a[i] == '1' else a[i] >= '4'
+                val ib = if (lb) b[i] == '1' else b[i] >= '4'
+                if (ia != ib) d++
+            }
+            return d
+        }
+        for (i in a.indices) d += abs(a[i] - b[i])
+        return d / 3
     }
 
+    /** Vẽ giống thông báo của Maps: nét trắng trên nền xanh đậm, nét mờ thì nhạt hơn. */
     fun render(bits: String): Bitmap {
+        val str = if (isLegacy(bits)) bits.replace('1', '9') else bits
         val b = Bitmap.createBitmap(N, N, Bitmap.Config.ARGB_8888)
-        for (i in bits.indices) b.setPixel(i % N, i / N, if (bits[i] == '1') Color.BLACK else Color.WHITE)
-        return Bitmap.createScaledBitmap(b, 192, 192, false)
+        val br = 11
+        val bgc = 95
+        val bb = 99
+        for (i in str.indices) {
+            val l = str[i] - '0'
+            b.setPixel(i % N, i / N, Color.rgb(br + (255 - br) * l / 9, bgc + (255 - bgc) * l / 9, bb + (255 - bb) * l / 9))
+        }
+        return Bitmap.createScaledBitmap(b, 240, 240, true)
     }
 }
 
@@ -86,9 +131,16 @@ class Store(ctx: Context) {
         return (0 until a.length()).map { a.getString(it) }
     }
 
-    fun match(bits: String): String? =
-        labeled().minByOrNull { Icons.dist(it.first, bits) }
-            ?.takeIf { Icons.dist(it.first, bits) <= Icons.MAX_DIFF }?.second
+    fun match(bits: String): String? {
+        val list = labeled()
+        val best = list.minByOrNull { Icons.dist(it.first, bits) } ?: return null
+        if (Icons.dist(best.first, bits) > Icons.MAX_DIFF) return null
+        // Mẫu cũ chỉ đen trắng: thay bằng bản có nét đậm/mờ khi gặp lại icon này
+        if (Icons.isLegacy(best.first) && !Icons.isLegacy(bits)) {
+            write(list.map { if (it.first == best.first) bits to it.second else it })
+        }
+        return best.second
+    }
 
     fun addUnknown(bits: String) {
         val u = unknown()
